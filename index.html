@@ -154,7 +154,9 @@ html,body{font-family:var(--emfal-fonte,Inter,system-ui,-apple-system,"Segoe UI"
     var n = prova.questoes, alt = prova.alternativas, G = grade(n, alt, 2);
     function rotulo(t, x, y) { doc.setFont('helvetica', 'bold'); doc.setFontSize(6); doc.setTextColor(95); doc.text(t, x, y); doc.setTextColor(0); }
     function campo(t, x, y, w, tam, negrito) { doc.setFont('helvetica', negrito ? 'bold' : 'normal'); doc.setFontSize(tam); doc.text(cortar(doc, t, w), x, y); }
+    var modoGeral = modo;
     estudantes.forEach(function (e, idx) {
+      var modo = typeof modoGeral === 'function' ? modoGeral(e) : modoGeral;
       if (idx > 0) doc.addPage();
       doc.setTextColor(0); doc.setDrawColor(0); doc.setFillColor(0); doc.setLineWidth(0.3);
       // Marcas de canto (não mudar: a leitura da foto depende delas)
@@ -180,7 +182,7 @@ html,body{font-family:var(--emfal-fonte,Inter,system-ui,-apple-system,"Segoe UI"
       rotulo('DATA', 24, 63.6); campo('____/____/______', 24, 68, 34, 9);
       rotulo('VALOR', 62, 63.6); campo(fmt(prova.valor) + ' pontos', 62, 68, 24, 9.5);
       rotulo('QUESTÕES', 90, 63.6); campo(String(n) + ' (A a ' + LETRAS[alt - 1] + ')', 90, 68, 24, 9.5);
-      rotulo('VERSÃO DA PROVA', 118, 63.6); campo(modo ? 'Individual' : 'Única', 118, 68, 34, 9.5, !!modo);
+      rotulo('VERSÃO DA PROVA', 118, 63.6); campo(modo ? (modo.length > 1 ? 'Versão ' + modo.charAt(1) : 'Individual') : 'Única', 118, 68, 34, 9.5, !!modo);
 
       // QR Code (identifica prova, estudante e versão; não mudar a posição)
       doc.setFillColor(0);
@@ -247,7 +249,7 @@ html,body{font-family:var(--emfal-fonte,Inter,system-ui,-apple-system,"Segoe UI"
         for (var b = 0; b < alt; b++) { var pb = bolinha(i, b, G); doc.circle(pb[0], pb[1], L.r, 'S'); }
       }
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(120);
-      doc.text('Corretor EMFAL  |  ' + prova.id + '  |  ' + e.id + (modo ? '  |  versão ' + modo : ''), 105, 290, { align: 'center' });
+      doc.text('Corretor EMFAL  |  ' + prova.id + '  |  ' + e.id + (modo ? '  |  versão ' + (modo.length > 1 ? modo.charAt(1) : modo) : ''), 105, 290, { align: 'center' });
     });
     return doc;
   }
@@ -260,7 +262,7 @@ html,body{font-family:var(--emfal-fonte,Inter,system-ui,-apple-system,"Segoe UI"
     if (s[0] !== 'EMFAL') return null;
     if (s.length === 3) return { provaId: s[1], estudanteId: s[2], modo: '', lay: 1 };
     if (s.length === 4 && (s[3] === 'Q' || s[3] === 'A')) return { provaId: s[1], estudanteId: s[2], modo: s[3], lay: 1 };
-    if (s.length === 5 && (s[3] === '' || s[3] === 'Q' || s[3] === 'A') && s[4] === '2') return { provaId: s[1], estudanteId: s[2], modo: s[3], lay: 2 };
+    if (s.length === 5 && /^([QA][ABC]?)?$/.test(s[3]) && s[4] === '2') return { provaId: s[1], estudanteId: s[2], modo: s[3], lay: 2 };
     return null;
   }
 
@@ -270,9 +272,14 @@ html,body{font-family:var(--emfal-fonte,Inter,system-ui,-apple-system,"Segoe UI"
   function semente(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function sorteio(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function misturar(v, r) { for (var i = v.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)), x = v[i]; v[i] = v[j]; v[j] = x; } return v; }
+  // Três versões (desde nov/2026): modo 'QA', 'QB', 'QC' ou 'AA', 'AB', 'AC' = tipo + letra da versão.
+  // A semente passa a ser prova + letra, então todos da versão A têm a mesma ordem. Folhas antigas ('Q' ou 'A',
+  // uma ordem por estudante) continuam sendo lidas como antes.
   // ordem[j] = questão original que aparece na posição j; alt[j][k] = alternativa original que aparece na letra k
   function versao(prova, estId, modo) {
-    var n = prova.questoes, na = prova.alternativas, r = sorteio(semente(prova.id + '|' + estId)), ordem = [], alt = [], j, k;
+    modo = modo || '';
+    var chave = modo.length > 1 ? 'v' + modo.charAt(1) : estId; modo = modo.charAt(0);
+    var n = prova.questoes, na = prova.alternativas, r = sorteio(semente(prova.id + '|' + chave)), ordem = [], alt = [], j, k;
     for (j = 0; j < n; j++) ordem.push(j);
     if (modo === 'Q') misturar(ordem, r);
     for (j = 0; j < n; j++) { var a = []; for (k = 0; k < na; k++) a.push(k); if (modo === 'Q' || modo === 'A') misturar(a, r); alt.push(a); }
@@ -1088,9 +1095,10 @@ function gerarFolhas() {
   carga(true, 'Gerando ' + es.length + ' folhas...');
   setTimeout(function () {
     try {
-      var doc = OMR.gerarPDF(p, es, window.jspdf.jsPDF, window.qrcode, folhasSel.modo || '');
-      if (folhasSel.modo) guardar('corretor_modo_' + p.id, folhasSel.modo);
-      var nome = 'Folhas ' + p.nome + ' ' + folhasSel.turma + (folhasSel.modo ? ' (embaralhada)' : '') + '.pdf';
+      var mSel = folhasSel.modo || '';
+      var doc = OMR.gerarPDF(p, es, window.jspdf.jsPDF, window.qrcode, function (e) { return modoDoEst(mSel, e.id); });
+      if (folhasSel.modo) guardar('corretor_modo_' + p.id, modoTipo(folhasSel.modo));
+      var nome = 'Folhas ' + p.nome + ' ' + folhasSel.turma + (folhasSel.modo ? ' (versões A B C)' : '') + '.pdf';
       var blob = doc.output('blob'), url = URL.createObjectURL(blob);
       var out = '<div class="card"><b>PDF pronto.</b><div class="linha" style="margin-top:10px"><a class="btn sec" href="' + url + '" download="' + esc(nome) + '">Baixar aqui</a>';
       if (DEMO_MODE) { carga(false); $('#pdfOut').innerHTML = out + '</div><p class="sub">Se o botão não baixar neste modo de teste, use o PDF de exemplo enviado na conversa. Instalado na escola, o PDF vai direto para o Google Drive.</p></div>'; return; }
@@ -1108,7 +1116,16 @@ function gerarFolhas() {
 // O professor carrega a prova em Word (.docx) ou cola o texto. O app separa cabeçalho, questões e alternativas,
 // e monta uma prova com o nome de cada estudante, na ordem sorteada para ele (a mesma usada na folha de respostas).
 var PROVA_DOC = {};   // provaId -> {arquivo, cab:[html], qs:[{enun:[html], alts:[html]}], fim:[html]}
-var MODOS = [['', 'Igual para todos'], ['Q', 'Embaralhar questões e alternativas'], ['A', 'Embaralhar só as alternativas']];
+var MODOS = [['', 'Igual para todos'], ['Q3', '3 versões (A, B, C): embaralhar questões e alternativas'], ['A3', '3 versões (A, B, C): embaralhar só as alternativas']];
+// Versão de cada estudante: A, B, C, A, B, C... pela ordem da lista da turma (marcados ou não),
+// para provas e folhas impressas na mesma hora saírem iguais mesmo se só parte da turma for marcada.
+function modoTipo(m) { m = m || ''; return m ? m.charAt(0) + '3' : ''; }
+function modoDoEst(modo, estId) {
+  if (!/^[QA]3$/.test(modo || '')) return modo || '';
+  var ids = Array.prototype.map.call(document.querySelectorAll('#selEst input'), function (c) { return c.value; });
+  var i = Math.max(0, ids.indexOf(estId));
+  return modo.charAt(0) + 'ABC'.charAt(i % 3);
+}
 function docDe(p) {
   if (PROVA_DOC[p.id]) return PROVA_DOC[p.id];
   try { var d = JSON.parse(pegar('corretor_doc_' + p.id) || 'null'); if (d) PROVA_DOC[p.id] = d; return d; } catch (e) { return null; }
@@ -1125,13 +1142,13 @@ function problemasDoc(p, d) {
 }
 function docValido(p) { return !problemasDoc(p, docDe(p)).length; }
 function secProvaNominal(p) {
-  if (folhasSel.modo == null || folhasSel.modoProva !== p.id) { folhasSel.modo = pegar('corretor_modo_' + p.id) || ''; folhasSel.modoProva = p.id; }
+  if (folhasSel.modo == null || folhasSel.modoProva !== p.id) { folhasSel.modo = modoTipo(pegar('corretor_modo_' + p.id)); folhasSel.modoProva = p.id; }
   var d = docDe(p), pr = problemasDoc(p, d);
   var h = '<div class="card"><b>Prova com o nome do estudante</b>' +
-    '<p class="sub" style="margin:4px 0 8px">Carregue a prova em Word para imprimir uma prova com o nome de cada estudante. Se escolher embaralhar, cada estudante recebe uma ordem diferente, e a folha de respostas dele sai na mesma ordem.</p>' +
+    '<p class="sub" style="margin:4px 0 8px">Carregue a prova em Word para imprimir uma prova com o nome de cada estudante. Se escolher embaralhar, a turma é dividida em 3 versões (A, B, C, A, B, C… pela ordem da lista), e a folha de respostas de cada estudante sai na versão da prova dele.</p>' +
     '<label>Versão da prova</label><select onchange="folhasSel.modo=this.value;render()">' +
     MODOS.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === folhasSel.modo ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>' +
-    (folhasSel.modo === 'Q' ? '<p class="sub" style="margin:4px 0 0">Um texto de apoio que vem logo antes de uma questão acompanha essa questão. Se um mesmo texto serve para várias questões, prefira "Embaralhar só as alternativas".</p>' : '') +
+    (String(folhasSel.modo).charAt(0) === 'Q' ? '<p class="sub" style="margin:4px 0 0">Um texto de apoio que vem logo antes de uma questão acompanha essa questão. Se um mesmo texto serve para várias questões, prefira "Embaralhar só as alternativas".</p>' : '') +
     '<div class="linha" style="margin-top:10px"><label class="btn sec" for="provaArq">' + (d ? 'Trocar arquivo da prova' : 'Escolher arquivo da prova (.docx)') + '</label>' +
     '<button class="btn sec" onclick="colarProva()">Colar o texto da prova</button></div>' +
     '<input type="file" id="provaArq" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none" onchange="lerProvaArquivo(this.files[0]);this.value=\'\'">';
@@ -1306,7 +1323,7 @@ function cabecalhoProva(p, e, modo) {
     '<div class="tit">' + esc(p.nome) + ' (' + esc(p.tipo) + ')</div>' +
     '<div class="id">Estudante: <b>' + esc(e ? e.nome : '______________________________________________') + '</b><br>Turma: ' + esc(e ? e.turma : '________') +
     ' &nbsp;&nbsp; Data: ____/____/______ &nbsp;&nbsp; Valor: ' + num(p.valor) + ' pontos' +
-    (modo ? '<div class="aviso"><b>Prova individual.</b> Marque as respostas na folha de respostas com o seu nome, na ordem desta prova.</div>' : '') + '</div>';
+    (modo ? '<div class="aviso"><b>' + (modo.length > 1 ? 'Versão ' + modo.charAt(1) : 'Prova individual') + '.</b> Marque as respostas na folha de respostas com o seu nome' + (modo.length > 1 ? ' (versão ' + modo.charAt(1) + ')' : '') + ', na ordem desta prova.</div>' : '') + '</div>';
 }
 function corpoProva(p, d, e, modo) {
   var v = OMR.versao(p, e ? e.id : '', modo), h = '<section class="folha">' + cabecalhoProva(p, e, modo) + d.cab.join('');
@@ -1330,16 +1347,16 @@ function imprimirProvas() {
   var p = provaPorId(folhasSel.prova), d = docDe(p), modo = folhasSel.modo || '', es = estudantesMarcados();
   if (!es.length) return aviso('Selecione pelo menos um estudante.');
   if (modo && !docValido(p)) return aviso('Antes de embaralhar, resolva os pontos em vermelho da prova carregada.');
-  if (modo) guardar('corretor_modo_' + p.id, modo);
-  abrirJanela('Provas ' + p.nome + ' ' + folhasSel.turma, es.map(function (e) { return corpoProva(p, d, e, modo); }).join(''),
+  if (modo) guardar('corretor_modo_' + p.id, modoTipo(modo));
+  abrirJanela('Provas ' + p.nome + ' ' + folhasSel.turma, es.map(function (e) { return corpoProva(p, d, e, modoDoEst(modo, e.id)); }).join(''),
     es.length + ' provas, uma por estudante, na mesma ordem das folhas de respostas.' + (modo ? ' Gere também as folhas de respostas com esta mesma versão.' : ''));
 }
 function imprimirGabaritos() {
   var p = provaPorId(folhasSel.prova), modo = folhasSel.modo || '', es = estudantesMarcados();
   if (!es.length) return aviso('Selecione pelo menos um estudante.');
   var linhas = es.map(function (e) {
-    var g = OMR.gabaritoVersao(p.gabarito, OMR.versao(p, e.id, modo)).replace(/\*/g, '-');
-    return '<tr><td>' + esc(e.nome) + '</td><td style="font-family:Consolas,monospace;letter-spacing:1px">' + g.replace(/(.{5})(?=.)/g, '$1 ') + '</td></tr>';
+    var me = modoDoEst(modo, e.id), g = OMR.gabaritoVersao(p.gabarito, OMR.versao(p, e.id, me)).replace(/\*/g, '-');
+    return '<tr><td>' + esc(e.nome) + (me.length > 1 ? ' (versão ' + me.charAt(1) + ')' : '') + '</td><td style="font-family:Consolas,monospace;letter-spacing:1px">' + g.replace(/(.{5})(?=.)/g, '$1 ') + '</td></tr>';
   }).join('');
   abrirJanela('Gabaritos ' + p.nome + ' ' + folhasSel.turma, '<section class="folha">' + cabecalhoProva(p, { nome: 'Gabarito de cada estudante', turma: folhasSel.turma }, '') +
     '<table style="width:100%"><tr><th style="text-align:left">Estudante</th><th style="text-align:left">Gabarito (questão 1 em diante, de 5 em 5; "-" = anulada)</th></tr>' + linhas + '</table></section>',
@@ -1375,7 +1392,7 @@ function cardFolha(f) {
   var np = pend(f);
   var st = f.salvo ? '<span class="chip ok">Nota salva</span>' : np ? '<span class="chip al">' + (f.alertas.length ? f.alertas.length + ' em branco/anulada' + (f.alertas.length > 1 ? 's' : '') + ': conferir' : 'Conferir') + '</span>' : '<span class="chip">Pronta</span>';
   if (f.manual) st += ' <span class="chip al">Identificada à mão</span>';
-  if (f.modo) st += ' <span class="chip">Prova embaralhada</span>';
+  if (f.modo) st += ' <span class="chip">' + (f.modo.length > 1 ? 'Versão ' + f.modo.charAt(1) : 'Prova embaralhada') + '</span>';
   var h = '<div class="card"><div class="linha" style="align-items:flex-start">' + img + '<div style="flex:3"><b>' + esc(e ? e.nome : 'Estudante não encontrado') + '</b><br>' +
     '<span class="sub">' + esc(e ? e.turma : '') + '  |  ' + esc(p.nome) + '</span><br>' + st +
     (ant && !f.salvo ? ' <span class="chip al">já tinha nota ' + num(ant.nota) + '</span>' : '') + '<br>' + origem(f) + '</div>' +
@@ -1497,8 +1514,8 @@ function identificar(k) {
       (faltam.length ? '<optgroup label="Ainda sem folha lida">' + faltam.map(op).join('') + '</optgroup>' : '') +
       (outros.length ? '<optgroup label="Já lidos ou com nota">' + outros.map(op).join('') + '</optgroup>' : '') + '</select></label>' +
       '<label class="sub" style="display:block;margin-top:8px">Versão da folha<select id="iModo">' +
-      [['', 'Prova igual para todos'], ['Q', 'Embaralhada (questões e alternativas)'], ['A', 'Embaralhada (só alternativas)']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel.modo ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-      '</select></label><p class="sub" style="margin:4px 0 0">A folha de prova embaralhada tem a frase "Prova individual" no cabeçalho.</p>' +
+      [['', 'Prova igual para todos'], ['QA', 'Versão A (questões e alternativas)'], ['QB', 'Versão B (questões e alternativas)'], ['QC', 'Versão C (questões e alternativas)'], ['AA', 'Versão A (só alternativas)'], ['AB', 'Versão B (só alternativas)'], ['AC', 'Versão C (só alternativas)'], ['Q', 'Embaralhada por estudante, folha antiga (questões e alternativas)'], ['A', 'Embaralhada por estudante, folha antiga (só alternativas)']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel.modo ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+      '</select></label><p class="sub" style="margin:4px 0 0">A versão (A, B ou C) aparece no cabeçalho da prova e da folha de respostas. Folhas antigas dizem "Prova individual".</p>' +
       '<div class="linha" style="margin-top:14px"><button class="btn sec" id="iNao">Cancelar</button><button class="btn" id="iSim">Ler as bolinhas</button></div></div>';
     m.querySelector('#iModo').onchange = function () { sel.modo = this.value; };
     m.querySelector('#iProva').onchange = function () { sel.prova = this.value; sel.modo = null; desenhar(); };
@@ -1613,7 +1630,7 @@ function lerArquivos(files) {
             return;
           }
           f.st = 'ok'; f.prova = provaPorId(r.provaId); f.estudanteId = r.estudanteId; f.est = estPorId(r.estudanteId); f.resp = r.respostas; f.alertas = r.alertas;
-          f.modo = r.modo || ''; definirVersao(f); if (f.modo) guardar('corretor_modo_' + f.prova.id, f.modo);
+          f.modo = r.modo || ''; definirVersao(f); if (f.modo) guardar('corretor_modo_' + f.prova.id, modoTipo(f.modo));
           fila.forEach(function (o) { if (o !== f && o.st === 'ok' && o.prova.id === f.prova.id && o.estudanteId === f.estudanteId && !o.salvo) o.st = 'erro', o.erro = 'Folha repetida: este estudante foi lido de novo mais abaixo.'; });
         });
       }).catch(function (e) { f.st = 'erro'; f.erro = e.message; });
